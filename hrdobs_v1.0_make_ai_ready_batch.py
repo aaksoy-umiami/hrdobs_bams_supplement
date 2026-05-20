@@ -350,8 +350,8 @@ NHC_PASSTHROUGH_CATS = {'TD', 'TS', 'SS', 'SD', 'EX', 'LO', 'DB', 'WV'}
 # DATASET-LEVEL METADATA CONSTANTS
 # =============================================================================
 # These are written into every AI-ready file — never copied from source.
-CREATOR_EMAIL   = 'kathryn.sellwood@noaa.gov, altug.aksoy@noaa.gov, brittany.dahl@noaa.gov'
-CREATOR_NAME    = 'Kathryn Sellwood, Altug Aksoy, Brittany Dahl'
+CREATOR_EMAIL   = 'kathryn.sellwood@noaa.gov, altug.aksoy@noaa.gov, brittany.dahl@noaa.gov, sim.aberson@noaa.gov'
+CREATOR_NAME    = 'Kathryn Sellwood, Altug Aksoy, Brittany Dahl, Sim Aberson'
 TITLE           = 'HRDOBS Consolidated AI-Ready TC Reconnaissance Observations'
 VERSION_NUMBER  = 'v1.0'
 
