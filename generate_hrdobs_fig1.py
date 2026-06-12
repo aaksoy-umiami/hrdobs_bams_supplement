@@ -22,7 +22,8 @@ mpl.rcParams['font.sans-serif'] = ['Arial Narrow']
 mpl.rcParams['font.family'] = 'sans-serif'
 mpl.rcParams['axes.linewidth'] = 1.5  # Bold bounding boxes for panels
 
-P1_COLOR, P2_COLOR = 'red', 'green'
+# Using a colorblind-friendly Blue and Orange (Okabe-Ito inspired)
+P1_COLOR, P2_COLOR = '#0072B2', '#D55E00'  # Blue, Vermilion (Orange)
 DIFF_COLOR = 'black'
 LINE_WIDTH_MAIN = 1.5
 FIG_W, FIG_H = 12.5, 6.37

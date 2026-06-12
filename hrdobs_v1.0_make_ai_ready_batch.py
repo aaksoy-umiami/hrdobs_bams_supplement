@@ -2222,6 +2222,16 @@ def convert_universal(input_h5, output_h5, scan_only=False, spline_alt_mb=None,
 
                         obs_groups.append('ships_params')
                         group_counts['ships_params'] = 1
+
+                        # ── Refresh existing_groups metadata ─────────
+                        # 'existing_groups' was serialized and written in
+                        # section 4b from a snapshot of obs_groups taken BEFORE
+                        # the ships_params group existed.  Re-write it now so
+                        # the file's existing_groups attribute reflects the
+                        # ships_params group that was just added.  This mirrors
+                        # the original write path exactly (a plain list of group
+                        # names → h5py variable-length string array).
+                        f_out.attrs['existing_groups'] = sorted(obs_groups)
                         schema_updates['groups'].setdefault('ships_params', {
                             'attrs': set(), 'datasets': set()
                         })

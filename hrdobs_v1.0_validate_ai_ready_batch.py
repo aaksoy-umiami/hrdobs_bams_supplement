@@ -414,6 +414,33 @@ def validate_file(filepath):
             if not root_groups:
                 issues.append("[STRUCTURE] File contains no groups — only global attrs.")
 
+            # ------------------------------------------------------------------
+            # CHECK 2b: existing_groups metadata must match the actual groups
+            # ------------------------------------------------------------------
+            # Every group physically present in the file must be listed in the
+            # 'existing_groups' attribute, and every name in 'existing_groups'
+            # must correspond to a real group.  This catches cases such as a
+            # ships_params group being written without being registered in
+            # existing_groups (the attribute is set before the SHIPS group is
+            # appended during conversion).
+            if 'existing_groups' in f.attrs and not is_nan_value(f.attrs['existing_groups']):
+                declared = {
+                    g.strip()
+                    for g in decode_attr(f.attrs['existing_groups']).split(',')
+                    if g.strip()
+                }
+                actual = set(root_groups)
+                for g in sorted(actual - declared):
+                    issues.append(
+                        f"[GLOBAL] Group '{g}' exists in the file but is missing "
+                        f"from the 'existing_groups' metadata."
+                    )
+                for g in sorted(declared - actual):
+                    issues.append(
+                        f"[GLOBAL] 'existing_groups' lists '{g}' but no such group "
+                        f"exists in the file."
+                    )
+
             for key in f.keys():
                 obj = f[key]
                 if not isinstance(obj, h5py.Group):
