@@ -172,6 +172,16 @@ CRITICAL_METADATA = {
     'center_from_tc_vitals', 'radius_of_maximum_wind_km',
 }
 
+# Same as CRITICAL_METADATA, but reflecting the field names as they actually
+# appear in the WRITTEN output file. 'center_from_tc_vitals' is checked here
+# (pre-split, still combined) at the metadata completeness gate — but by the
+# time the file is written, process_root_metadata() has split it into
+# center_lat_from_tc_vitals / center_lon_from_tc_vitals. Used only by the
+# post-write validation check, which inspects the actual output attrs.
+CRITICAL_METADATA_OUTPUT = (CRITICAL_METADATA - {'center_from_tc_vitals'}) | {
+    'center_lat_from_tc_vitals', 'center_lon_from_tc_vitals',
+}
+
 # Exhaustive list of possible observation groups based on the dataset schema.
 EXPECTED_GROUPS_LIST = [
     'dropsonde_ghawk', 'dropsonde_noaa42', 'dropsonde_noaa43', 'dropsonde_noaa49', 'dropsonde_usaf',
@@ -463,6 +473,10 @@ def process_root_metadata(source_attrs):
     # Guarantee these fields always exist even if storm_motion is absent.
     cleaned['storm_motion_speed_kt'] = np.nan
     cleaned['storm_motion_heading_deg'] = np.nan
+
+    # Guarantee these fields always exist even if center_from_tc_vitals is absent.
+    cleaned['center_lat_from_tc_vitals'] = np.nan
+    cleaned['center_lon_from_tc_vitals'] = np.nan
     
     # Define keys that require a direct cast to float
     float_keys = [
@@ -490,11 +504,23 @@ def process_root_metadata(source_attrs):
             except (ValueError, TypeError):
                 cleaned[k] = v
                 
-        # 3. Split center coordinates into a native float array
+        # 3. Split center_from_tc_vitals into named lat/lon scalars
         elif k == 'center_from_tc_vitals':
-            if isinstance(v, str) and ',' in v:
-                lat_str, lon_str = v.split(',')
-                cleaned[k] = [float(lat_str.strip()), float(lon_str.strip())]
+            if isinstance(v, str):
+                v_stripped = v.strip()
+                if not v_stripped or v_stripped.upper() == 'NAN':
+                    # No data — center_lat/lon_from_tc_vitals stay at their
+                    # NaN defaults (seeded above); combined key not retained.
+                    pass
+                elif ',' in v_stripped:
+                    lat_str, lon_str = v_stripped.split(',', 1)
+                    try:
+                        cleaned['center_lat_from_tc_vitals'] = float(lat_str.strip())
+                        cleaned['center_lon_from_tc_vitals'] = float(lon_str.strip())
+                    except ValueError:
+                        cleaned[k] = v  # genuinely malformed — worth a look
+                else:
+                    cleaned[k] = v  # unexpected format (no comma) — worth a look
             else:
                 cleaned[k] = v
                 
@@ -510,12 +536,19 @@ def process_root_metadata(source_attrs):
         # 5. Split storm_motion into speed and heading floats
         elif k == 'storm_motion':
             if isinstance(v, str):
-                match = re.search(r'(\d+(?:\.\d+)?)\s*kts?.*?(\d+(?:\.\d+)?)\s*deg', v, re.IGNORECASE)
-                if match:
-                    cleaned['storm_motion_speed_kt'] = float(match.group(1))
-                    cleaned['storm_motion_heading_deg'] = float(match.group(2))
+                v_stripped = v.strip()
+                if not v_stripped or v_stripped.upper() == 'NAN':
+                    # No source data for this file — storm_motion_speed_kt /
+                    # storm_motion_heading_deg stay at their NaN defaults
+                    # (seeded above) and the combined key is not retained.
+                    pass
                 else:
-                    cleaned[k] = v # Retain original string if unparseable
+                    match = re.search(r'(\d+(?:\.\d+)?)\s*kts?.*?(\d+(?:\.\d+)?)\s*deg', v, re.IGNORECASE)
+                    if match:
+                        cleaned['storm_motion_speed_kt'] = float(match.group(1))
+                        cleaned['storm_motion_heading_deg'] = float(match.group(2))
+                    else:
+                        cleaned[k] = v  # Retain original string — genuinely unparseable, worth a look
             else:
                 cleaned[k] = v
         
@@ -2120,7 +2153,11 @@ def convert_universal(input_h5, output_h5, scan_only=False, spline_alt_mb=None,
 
             global_attrs['Virtual_Manifest'] = os.path.basename(output_h5).replace('.hdf5', '.json') if output_h5 else 'NaN'
 
-            # ── Storm motion (from source, or NaN) ────────────────
+            # storm_motion is read directly from source above (set_meta skips
+            # it — it's in CONTROLLED_ATTRS) specifically so it can be handed
+            # to process_root_metadata() below, which splits it into
+            # storm_motion_speed_kt / storm_motion_heading_deg. This bridge
+            # line is required for that split to happen at all.
             global_attrs['storm_motion'] = source_storm_motion
 
             # ── Time coverage (from cycle time ± 3h) ──────────────
@@ -2192,6 +2229,9 @@ def convert_universal(input_h5, output_h5, scan_only=False, spline_alt_mb=None,
 
             global_attrs['geospatial_lat_units'] = 'degrees north'
             global_attrs['geospatial_lon_units'] = 'degrees east'
+
+            global_attrs['center_lat_from_tc_vitals_units'] = 'degrees north'
+            global_attrs['center_lon_from_tc_vitals_units'] = 'degrees east'
 
             # ── Write all global metadata ──────────────────────────
             cleaned_attrs = process_root_metadata(global_attrs)
@@ -2452,7 +2492,7 @@ def convert_universal(input_h5, output_h5, scan_only=False, spline_alt_mb=None,
             meta_issues = []
             try:
                 with h5py.File(output_h5, 'r') as f_check:
-                    for field in sorted(CRITICAL_METADATA):
+                    for field in sorted(CRITICAL_METADATA_OUTPUT):
                         if field not in f_check.attrs:
                             meta_issues.append(
                                 f"CRITICAL: '{field}' missing from metadata"
@@ -2536,22 +2576,33 @@ def extract_inventory_and_schema(h5_path):
 
         def get_attr(key, default="NaN"):
             val = f.attrs.get(key, default)
-            return str(decode_attr(val)) if val != default else default
+            return str(decode_attr(val)) if val is not default else default
 
         meta      = extract_filename_metadata(h5_path)
         intensity = get_attr('storm_intensity_ms')
         mslp      = get_attr('storm_mslp_hpa')
         tc_cat    = get_attr('tc_category')
 
-        center_str = get_attr('center_from_tc_vitals')
-        clat, clon = np.nan, np.nan
-        if center_str != "NaN" and "," in str(center_str):
+        def _to_float(v):
             try:
-                parts = center_str.split(",")
-                clat = float(parts[0].strip())
-                clon = float(parts[1].strip())
-            except ValueError:
-                pass
+                return float(v)
+            except (TypeError, ValueError):
+                return np.nan
+
+        clat = _to_float(f.attrs.get('center_lat_from_tc_vitals', np.nan))
+        clon = _to_float(f.attrs.get('center_lon_from_tc_vitals', np.nan))
+
+        # Fallback for files that predate the lat/lon split and still carry
+        # only the old combined 'center_from_tc_vitals' string.
+        if np.isnan(clat) or np.isnan(clon):
+            center_str = get_attr('center_from_tc_vitals')
+            if center_str != "NaN" and "," in str(center_str):
+                try:
+                    parts = center_str.split(",")
+                    clat = float(parts[0].strip())
+                    clon = float(parts[1].strip())
+                except ValueError:
+                    pass
 
         obs_groups  = []
         group_counts = {}
@@ -2586,6 +2637,7 @@ def extract_inventory_and_schema(h5_path):
 
         inventory_entry = {
             "Filename":              os.path.basename(h5_path),
+            "File_Size_Bytes":       os.path.getsize(h5_path),
             "Storm":                 meta.get('storm_name', ''),
             "Storm_ID":              meta.get('storm_id', ''),
             "Storm_Datetime":        meta.get('storm_datetime', ''),
@@ -3926,6 +3978,12 @@ def main():
                     skipped_files.append((filename, skip_reasons))
 
             if inv:
+                # By this point convert_universal() has already closed the output
+                # file (it reopens it in read-mode internally for a post-write
+                # check before returning), so the size on disk is final.
+                inv['File_Size_Bytes'] = (
+                    os.path.getsize(out_path) if os.path.isfile(out_path) else np.nan
+                )
                 inventory_list.append(inv)
                 schema_master['global'].update(sch['global'])
                 for g_name, g_data in sch['groups'].items():

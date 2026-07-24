@@ -1,6 +1,9 @@
 Item_Type,Name
 Global Metadata Attribute,Virtual_Manifest
-Global Metadata Attribute,center_from_tc_vitals
+Global Metadata Attribute,center_lat_from_tc_vitals
+Global Metadata Attribute,center_lat_from_tc_vitals_units
+Global Metadata Attribute,center_lon_from_tc_vitals
+Global Metadata Attribute,center_lon_from_tc_vitals_units
 Global Metadata Attribute,creator_email
 Global Metadata Attribute,creator_name
 Global Metadata Attribute,existing_groups

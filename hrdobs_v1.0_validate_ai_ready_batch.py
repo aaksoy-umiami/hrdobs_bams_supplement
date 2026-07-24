@@ -103,7 +103,7 @@ COUNTS_REPORT = "validation_obs_counts.csv"
 
 CRITICAL_METADATA = [
     'storm_name', 'storm_id', 'storm_datetime', 'storm_epoch',
-    'center_from_tc_vitals', 'tc_category',
+    'center_lat_from_tc_vitals', 'center_lon_from_tc_vitals', 'tc_category',
     'storm_intensity_ms', 'storm_mslp_hpa', 'radius_of_maximum_wind_km',
 ]
 
@@ -114,6 +114,7 @@ EXPECTED_METADATA = [
     'geospatial_lat_units',
     'geospatial_lon_max', 'geospatial_lon_min',
     'geospatial_lon_units',
+    'center_lat_from_tc_vitals_units', 'center_lon_from_tc_vitals_units',
     'existing_groups', 'expected_groups', 'storm_motion_speed_kt', 'storm_motion_heading_deg',
     'time_coverage_start', 'time_coverage_end',
     'title', 'version_number',
@@ -344,22 +345,33 @@ def validate_file(filepath):
                         elif attr == 'radius_of_maximum_wind_km' and (fv < 0 or fv > 750):
                             issues.append(f"[GLOBAL] '{attr}' value {fv} km outside reasonable range.")
 
-                elif attr == 'center_from_tc_vitals':
-                    if not isinstance(raw_val, (np.ndarray, list)) or len(raw_val) != 2:
-                        issues.append(f"[GLOBAL] '{attr}' must be a 2-element native array [lat, lon].")
+                elif attr == 'center_lat_from_tc_vitals':
+                    if not isinstance(raw_val, (float, np.floating, int, np.integer)):
+                        issues.append(f"[GLOBAL] '{attr}' must be a native numerical type. Got {type(raw_val)}")
                     else:
-                        clat, clon = float(raw_val[0]), float(raw_val[1])
+                        clat = float(raw_val)
                         if clat < -90 or clat > 90:
                             issues.append(f"[GLOBAL] '{attr}' latitude {clat} outside bounds.")
+
+                elif attr == 'center_lon_from_tc_vitals':
+                    if not isinstance(raw_val, (float, np.floating, int, np.integer)):
+                        issues.append(f"[GLOBAL] '{attr}' must be a native numerical type. Got {type(raw_val)}")
+                    else:
+                        clon = float(raw_val)
                         if clon < -180 or clon > 180:
                             issues.append(f"[GLOBAL] '{attr}' longitude {clon} outside bounds.")
 
             # ── Combined NaN check on critical metadata ──────
             nan_fields = []
-            for crit in ('storm_intensity_ms', 'storm_mslp_hpa', 'tc_category', 'center_from_tc_vitals'):
+            for crit in ('storm_intensity_ms', 'storm_mslp_hpa', 'tc_category'):
                 if crit in f.attrs and is_nan_value(f.attrs[crit]):
                     nan_fields.append(crit)
-                    
+
+            center_lat_nan = 'center_lat_from_tc_vitals' in f.attrs and is_nan_value(f.attrs['center_lat_from_tc_vitals'])
+            center_lon_nan = 'center_lon_from_tc_vitals' in f.attrs and is_nan_value(f.attrs['center_lon_from_tc_vitals'])
+            if center_lat_nan or center_lon_nan:
+                nan_fields.append('center_from_tc_vitals')
+
             if len(nan_fields) >= 2:
                 issues.append(
                     f"[GLOBAL] {len(nan_fields)} critical metadata field(s) "
@@ -666,10 +678,10 @@ def validate_file(filepath):
             # ------------------------------------------------------------------
             # CHECK 18: Storm-center proximity filter
             # ------------------------------------------------------------------
-            center_raw = f.attrs.get('center_from_tc_vitals', None)
-            clat_val = clon_val = None
-            if isinstance(center_raw, (np.ndarray, list)) and len(center_raw) == 2:
-                clat_val, clon_val = float(center_raw[0]), float(center_raw[1])
+            clat_val = f.attrs.get('center_lat_from_tc_vitals', None)
+            clon_val = f.attrs.get('center_lon_from_tc_vitals', None)
+            clat_val = float(clat_val) if clat_val is not None and not is_nan_value(clat_val) else None
+            clon_val = float(clon_val) if clon_val is not None and not is_nan_value(clon_val) else None
 
             if clat_val is not None and clon_val is not None:
                 for key in f.keys():
